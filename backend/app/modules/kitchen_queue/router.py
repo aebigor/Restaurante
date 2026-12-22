@@ -9,6 +9,7 @@ from app.modules.sessions.model import Session as RestaurantSession
 from app.modules.tables.model import Table
 
 from app.core.database import get_db
+from app.core.dependencies import get_current_user
 
 from .model import KitchenQueue
 from .schemas import KitchenQueueCreate
@@ -16,6 +17,7 @@ from .schemas import KitchenQueueCreate
 from app.modules.order_items.model import OrderItem
 from app.modules.dishes.model import Dish
 from app.modules.products.model import Product
+from app.modules.waiter.workflow import waiter_managed, preparation_minutes, release_soup
 
 
 router = APIRouter(
@@ -111,7 +113,7 @@ def station_queue(
         .all()
     )
 
-    return [_serialize(x) for x in rows]
+    return [_serialize(x) for x in rows if x.order_item and not waiter_managed(x.order_item)]
 
 
 # ==========================================================
@@ -136,7 +138,7 @@ def waiting(
         .all()
     )
 
-    return [_serialize(x) for x in rows]
+    return [_serialize(x) for x in rows if x.order_item and not waiter_managed(x.order_item)]
 
 
 # ==========================================================
@@ -162,7 +164,7 @@ def station_history(
         db.query(KitchenQueue)
         .filter(
             KitchenQueue.station_id == station_id,
-            KitchenQueue.status == "READY"
+            KitchenQueue.status.in_(["READY", "CLOSED"])
         )
         .options(
             joinedload(KitchenQueue.order_item)
@@ -199,6 +201,9 @@ def start(
             404,
             "Pedido de cocina no encontrado"
         )
+
+    if queue.status not in ("WAITING", "PREPARING") or waiter_managed(queue.order_item):
+        raise HTTPException(409, "Esta preparación no está pendiente en cocina.")
 
     # Evita reiniciar el cronómetro si alguien pulsa dos veces.
     if queue.status == "WAITING":
@@ -270,6 +275,7 @@ def finish(
     queue = (
         db.query(KitchenQueue)
         .filter(KitchenQueue.id == queue_id)
+        .with_for_update()
         .first()
     )
 
@@ -285,6 +291,13 @@ def finish(
 
     if queue.status not in ("WAITING", "PREPARING"):
         raise HTTPException(409, "La comanda ya fue resuelta o no está pendiente.")
+
+    if waiter_managed(queue.order_item):
+        raise HTTPException(409, "La bebida corresponde al mesero.")
+    if queue.order_item.soup_status == "PENDING":
+        raise HTTPException(409, "Marca primero la sopa lista.")
+    if queue.order_item.status not in ("PENDING", "PREPARING"):
+        raise HTTPException(409, "El producto no está pendiente.")
 
     # Si cocina no pulsó iniciar, usar la llegada como inicio para registrar tiempos.
     if not queue.started_at:
@@ -334,7 +347,7 @@ def finish(
             )
 
             if station_items and all(
-                x.status == "READY"
+                x.status in ("READY", "SERVED", "CANCELLED")
                 for x in station_items
             ):
 
@@ -374,7 +387,7 @@ def finish(
             )
 
             if all_items and all(
-                x.status == "READY"
+                x.status in ("READY", "SERVED", "CANCELLED")
                 for x in all_items
             ):
                 order.status = "READY"
@@ -452,7 +465,7 @@ def _serialize(queue):
         )
 
     source = dish or product
-    preparation_time = int(getattr(source, "preparation_time", 0) or 0)
+    preparation_time = preparation_minutes(item) if item else 0
 
     return {
         "id": str(queue.id),
@@ -476,6 +489,8 @@ def _serialize(queue):
         "overdue_notified_at": queue.overdue_notified_at,
 
         "preparation_time": preparation_time,
+        "soup_status": item.soup_status if item else None,
+        "dispatch_id": str(item.dispatch_id) if item and item.dispatch_id else None,
 
         "waiting_seconds": waiting_seconds,
 
@@ -508,3 +523,20 @@ def _serialize(queue):
         ),
     }
 
+
+
+@router.patch("/{queue_id}/soup-ready")
+def mark_soup_ready(queue_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if not user.role or user.role.name not in ("Cocina", "Parrilla", "Sopas", "Administrador"):
+        raise HTTPException(403, "Solo Cocina puede marcar la sopa lista.")
+    queue = db.query(KitchenQueue).filter(KitchenQueue.id == queue_id).with_for_update().first()
+    if not queue:
+        raise HTTPException(404, "Preparación no encontrada.")
+    item = db.query(OrderItem).filter(OrderItem.id == queue.order_item_id).with_for_update().first()
+    if item and item.soup_status in ("READY", "SERVED"):
+        return {"soup_status": item.soup_status}
+    if not item or item.soup_status != "PENDING" or item.status not in ("PENDING", "PREPARING") or queue.status not in ("WAITING", "PREPARING"):
+        raise HTTPException(409, "No hay sopa pendiente.")
+    release_soup(item, "MANUAL")
+    db.commit()
+    return {"soup_status": "READY"}

@@ -11,6 +11,8 @@ from fastapi import (
 )
 
 from sqlalchemy import func
+from pydantic import BaseModel
+from app.modules.waiter.workflow import TAKEAWAY_FEE, waiter_managed
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -154,6 +156,7 @@ def confirm_online_order(
         if not exists:
             db.add(KitchenQueue(station_id=dish.station_id, order_item_id=item.id, status="WAITING", created_at=datetime.utcnow()))
         item.status = "PENDING"
+        item.waiter_managed = False  # El canal online conserva su flujo actual.
 
     order.status = "OPEN"
     order.cashier_confirmed_at = datetime.now(timezone.utc)
@@ -327,7 +330,8 @@ def calculate_session_total(
                 str(item.total or 0)
             )
 
-    return total
+    session = db.get(RestaurantSession, session_id)
+    return total + (TAKEAWAY_FEE if session and session.takeaway else Decimal("0"))
 
 
 # ==========================================================
@@ -1035,7 +1039,7 @@ def session_account(
 
     result_orders = []
 
-    total = Decimal("0")
+    total = TAKEAWAY_FEE if session.takeaway else Decimal("0")
 
 
     for order in orders:
@@ -1182,6 +1186,9 @@ def session_account(
 
         "orders":
             result_orders,
+        "takeaway": bool(session.takeaway),
+        "takeaway_fee": TAKEAWAY_FEE if session.takeaway else Decimal("0"),
+        "can_change_takeaway": session.status in ("OPEN", "CLEAN") and not payments,
 
         "total":
             total,
@@ -1290,6 +1297,7 @@ def prepay_session(
         db.query(RestaurantSession)
         .options(joinedload(RestaurantSession.table))
         .filter(RestaurantSession.id == data.session_id, RestaurantSession.status == "OPEN")
+        .with_for_update(of=RestaurantSession)
         .first()
     )
     if not session:
@@ -1351,6 +1359,9 @@ def prepay_session(
     )
 
     for item in items:
+        if waiter_managed(item):
+            item.status = "READY"
+            continue
         if db.query(KitchenQueue).filter(KitchenQueue.order_item_id == item.id).first():
             continue
         source = item.dish or item.product
@@ -1413,6 +1424,7 @@ def pay_session(
             RestaurantSession.id == data.session_id,
             RestaurantSession.status.in_(["OPEN", "CLEAN"])
         )
+        .with_for_update()
         .first()
     )
 
@@ -2061,3 +2073,19 @@ def payment_history(
         for payment in payments
 
     ]
+
+class TakeawayUpdate(BaseModel):
+    takeaway: bool
+
+@router.patch("/sessions/{session_id}/takeaway")
+def set_takeaway(session_id: UUID, data: TakeawayUpdate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    if not current_user.role or current_user.role.name != "Caja":
+        raise HTTPException(403, "Solo Caja puede modificar el cargo por empaque.")
+    session = db.query(RestaurantSession).filter(RestaurantSession.id == session_id, RestaurantSession.status.in_(["OPEN", "CLEAN"])).with_for_update().first()
+    if not session:
+        raise HTTPException(404, "Cuenta no disponible.")
+    if db.query(CashPayment.id).filter(CashPayment.session_id == session_id).first():
+        raise HTTPException(409, "No se puede modificar el empaque después de registrar un pago.")
+    session.takeaway = data.takeaway
+    db.commit()
+    return {"takeaway": session.takeaway, "takeaway_fee": TAKEAWAY_FEE if session.takeaway else 0}

@@ -72,9 +72,18 @@
         Parrilla: "/kitchen",
         Sopas: "/kitchen",
         Domiciliario: "/domiciliario",
+        Contador: "/contador",
         Cliente: "/"
     };
 
+    if (path === "/contador" && !["Contador","Administrador"].includes(role)) {
+        window.location.replace(redirects[role] || "/");
+        return;
+    }
+    if (role === "Contador" && !publicPaths && path !== "/contador") {
+        window.location.replace("/contador");
+        return;
+    }
     if (path.startsWith("/admin") && path !== "/admin/login" && role !== "Administrador") {
         window.location.replace(redirects[role] || "/");
         return;

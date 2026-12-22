@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import (
-    Column,
+    Column, Boolean,
     Integer,
     String,
     DateTime,
@@ -46,6 +46,8 @@ class Session(Base):
     opened_at = Column(DateTime(timezone=True))
 
     closed_at = Column(DateTime(timezone=True))
+
+    takeaway = Column(Boolean, nullable=False, default=False)
 
     # Relaciones
     table = relationship("Table")

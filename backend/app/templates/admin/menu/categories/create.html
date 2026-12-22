@@ -136,10 +136,10 @@ Nueva Categoría
 
                     <div class="campo full">
                         <label>Estación de cocina</label>
-                        <select id="station" required>
+                        <select id="station">
                             <option value="">Cargando estaciones...</option>
                         </select>
-                        <small>Los platos de esta categoría se enviarán automáticamente a esta estación. Si no existe, créala primero desde <a href="/admin/kitchen">Cocina → Nueva estación</a>.</small>
+                        <small>La estación es opcional para organizar categorías. Las bebidas las entrega el mesero sin estación; los platos y productos de preparación requieren su propia estación.</small>
                     </div>
 
                     <div class="campo full">
@@ -251,6 +251,7 @@ Nueva Categoría
 </div>
 
 <script src="/static/js/admin/sidebar.js"></script>
-<script src="/static/js/admin/categories_create.js"></script>
+<script src="/static/js/admin/beverage-routing.js?v=20261218-v2"></script>
+<script src="/static/js/admin/categories_create.js?v=20261218-v2"></script>
 
 {% endblock %}

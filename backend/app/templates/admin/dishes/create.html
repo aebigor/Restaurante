@@ -284,6 +284,22 @@ Nuevo Plato
                          BOTONES
                     =========================================== -->
 
+                    <section class="campo">
+                        <h3>Opciones del plato / menú del día</h3>
+                        <label><input type="checkbox" id="soupFirst"> Entregar sopa antes del plato fuerte</label>
+                        <div id="soupSettings" hidden>
+                            <div class="campo">
+                                <label for="soupPreparationTime">Tiempo de la sopa (minutos)</label>
+                                <input type="number" id="soupPreparationTime" min="1" max="999" value="2">
+                                <small>Independiente del tiempo de preparación de la bandeja.</small>
+                            </div>
+                            <label><input type="checkbox" id="soupAutoReady" checked> Avisar automáticamente al mesero al terminar este tiempo</label>
+                            <small>El mesero verifica y entrega la sopa; cocina también puede marcarla lista antes.</small>
+                        </div>
+                        <small class="field-help">Agrega grupos como Principio, Fuerte, Guarnición o Carne extra; actualízalos cuando cambie el menú.</small>
+                        <div id="dishOptionGroups"></div>
+                        <button type="button" class="btn-secondary" id="addDishOptionGroup">+ Agregar grupo de opciones</button>
+                    </section>
                     <div
                         class="form-actions"
                         style="
@@ -329,6 +345,7 @@ Nuevo Plato
 
 <script src="/static/js/admin/dishes/image.js"></script>
 
-<script src="/static/js/admin/dishes/create.js"></script>
+<script src="/static/js/admin/dishes/customization.js?v=20261218-v2"></script>
+<script src="/static/js/admin/dishes/create.js?v=20261218-v2"></script>
 
 {% endblock %}

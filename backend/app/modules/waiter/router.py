@@ -1,5 +1,8 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 import secrets
+import uuid
+from .workflow import is_beverage, waiter_managed, resolve_selection, effective_customization, selected_soup
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
@@ -194,6 +197,9 @@ def active_menu(
 
             "preparation_time": dish.preparation_time,
 
+            "customization": effective_customization(dish),
+            "soup_first": dish.soup_first,
+            "waiter_managed": is_beverage(dish),
             "available": dish.available,
 
             "active": dish.active,
@@ -252,13 +258,14 @@ def active_menu(
             "price": float(product.price),
             "category_id": str(category.id) if category else None,
             "category": category.name if category else "Sin categoría",
-            "station": station.name if station else "Sin estación",
+            "station": "Mesero · entrega directa" if is_beverage(product) else (station.name if station else "Sin estación"),
             "portion": None,
             "image": None,
             "preparation_time": product.preparation_time,
             "available": product.active and product.stock > 0,
             "active": product.active,
             "display_order": 999999,
+            "waiter_managed": is_beverage(product),
             "is_product": True,
             "stock": product.stock
         })
@@ -698,6 +705,7 @@ def create_waiter_order(
     # 8. CREAR LOS NUEVOS ITEMS
     # ======================================================
 
+    dispatch_id = uuid.uuid4()
     for requested in data.items:
 
         if not requested.dish_id and not requested.product_id:
@@ -726,8 +734,9 @@ def create_waiter_order(
                 .options(joinedload(Product.station))
                 .filter(
                     Product.id == requested.product_id,
-                    Product.active.is_(True)
+                    Product.active.is_(True), Product.archived.is_(False)
                 )
+                .with_for_update(of=Product)
                 .first()
             )
             if not source:
@@ -738,25 +747,42 @@ def create_waiter_order(
             dish_id = None
             source.stock -= requested.quantity
 
-        if not source.station_id:
+        direct_service = is_beverage(source)
+        if not direct_service and not source.station_id:
             raise HTTPException(400, f"'{source.name}' no tiene estación asignada.")
 
         station_id = source.station_id
         station_key = str(station_id)
 
+        groups = effective_customization(source)
+        extra, notes = resolve_selection(groups, requested.selections, requested.notes)
+        has_soup = not direct_service and getattr(source, "soup_first", False)
+        unit_price = Decimal(str(source.price)) + extra
+        if unit_price * requested.quantity > Decimal("99999999.99"):
+            raise HTTPException(400, "El importe supera el límite permitido.")
         item = OrderItem(
             order_id=order.id,
+            dispatch_id=dispatch_id,
+            waiter_managed=direct_service,
+            preparation_minutes=0 if direct_service else source.preparation_time,
+            soup_status="PENDING" if has_soup else None,
+            soup_preparation_minutes=source.soup_preparation_time if has_soup else None,
+            soup_auto_ready=source.soup_auto_ready if has_soup else None,
+            soup_name=selected_soup(groups, requested.selections) if has_soup else None,
             product_id=product_id,
             dish_id=dish_id,
             quantity=requested.quantity,
-            unit_price=source.price,
-            total=source.price * requested.quantity,
-            notes=requested.notes,
-            status="PENDING"
+            unit_price=unit_price,
+            total=unit_price * requested.quantity,
+            notes=notes,
+            status="READY" if direct_service and not prepayment_required else "PENDING"
         )
 
         db.add(item)
         db.flush()
+
+        if direct_service:
+            continue  # El mesero prepara la bebida; nunca se crea una cola de cocina.
 
         if station_key not in batches and not prepayment_required:
             batch = (
@@ -978,6 +1004,11 @@ def active_waiter_orders(
                 "quantity": item.quantity,
 
                 "notes": item.notes,
+                "waiter_managed": waiter_managed(item),
+                "soup_status": item.soup_status,
+                "soup_name": item.soup_name,
+                "soup_ready_method": item.soup_ready_method,
+                "soup_preparation_minutes": item.soup_preparation_minutes,
 
                 "status": item.status,
 
@@ -1015,7 +1046,9 @@ def active_waiter_orders(
         # CALCULAR ESTADO REAL
         # ==================================================
 
-        if order.served_at:
+        if order.status == "PENDING_PAYMENT":
+            order_status = "PENDING_PAYMENT"
+        elif order.served_at:
 
             order_status = "SERVED"
 
@@ -1094,7 +1127,7 @@ def serve_order_item(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Entrega únicamente un producto que ya está listo."""
+    """Entrega un plato confirmado o una bebida disponible directamente."""
     order = (
         db.query(Order)
         .join(RestaurantSession, RestaurantSession.id == Order.session_id)
@@ -1115,7 +1148,14 @@ def serve_order_item(
         raise HTTPException(404, "Producto de la comanda no encontrado.")
     if item.status == "SERVED":
         return {"message": "Producto ya entregado.", "item_id": str(item.id), "status": "SERVED"}
-    if item.status != "READY":
+    if order.status == "PENDING_PAYMENT":
+        raise HTTPException(409, "Caja todavía no ha autorizado el pedido.")
+    if order.status in ("CANCELLED", "CLOSED"):
+        raise HTTPException(409, "El pedido ya está cerrado o cancelado.")
+    if item.soup_status and item.soup_status != "SERVED":
+        raise HTTPException(409, "Entrega la sopa antes del plato fuerte.")
+    direct_service = waiter_managed(item)
+    if item.status != "READY" and not (direct_service and item.status in ("PENDING", "PREPARING")):
         raise HTTPException(400, "Este producto todavía no está listo en cocina.")
 
     item.status = "SERVED"
@@ -1125,10 +1165,12 @@ def serve_order_item(
     # bloqueado para nuevas acciones de cocina.
     queues = db.query(KitchenQueue).filter(
         KitchenQueue.order_item_id == item.id,
-        KitchenQueue.status == "READY"
+        KitchenQueue.status.in_(["READY", "WAITING", "PREPARING"] if direct_service else ["READY"])
     ).all()
     for queue in queues:
         queue.status = "CLOSED"
+        if not queue.finished_at:
+            queue.finished_at = datetime.utcnow()
 
     db.commit()
     return {"message": "Producto entregado y cerrado en la estación.", "item_id": str(item.id), "status": "SERVED"}
@@ -1453,3 +1495,39 @@ def waiter_order_history(
         })
 
     return result
+
+def _owned_item(db, user, order_id, item_id):
+    order = db.query(Order).join(RestaurantSession, RestaurantSession.id == Order.session_id).filter(
+        Order.id == order_id, RestaurantSession.waiter_id == user.id, RestaurantSession.status == "OPEN"
+    ).first()
+    if not order:
+        raise HTTPException(404, "Comanda no encontrada.")
+    if order.status in ("PENDING_PAYMENT", "CANCELLED", "CLOSED"):
+        raise HTTPException(409, "La comanda no está autorizada.")
+    item = db.query(OrderItem).filter(OrderItem.id == item_id, OrderItem.order_id == order.id).with_for_update().first()
+    if not item:
+        raise HTTPException(404, "Producto no encontrado.")
+    return item
+
+@router.patch("/orders/{order_id}/items/{item_id}/ready")
+def ready_beverage(order_id: str, item_id: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    item = _owned_item(db, current_user, order_id, item_id)
+    if not waiter_managed(item):
+        raise HTTPException(403, "Solo cocina puede marcar este plato listo.")
+    if item.status not in ("PENDING", "PREPARING", "READY"):
+        raise HTTPException(409, "El producto ya fue resuelto.")
+    item.status = "READY"
+    for queue in db.query(KitchenQueue).filter(KitchenQueue.order_item_id == item.id, KitchenQueue.status.in_(["WAITING", "PREPARING"])).all():
+        queue.status = "READY"
+        queue.finished_at = datetime.utcnow()
+    db.commit()
+    return {"status": item.status}
+
+@router.patch("/orders/{order_id}/items/{item_id}/serve-soup")
+def serve_soup(order_id: str, item_id: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    item = _owned_item(db, current_user, order_id, item_id)
+    if item.soup_status not in ("READY", "SERVED"):
+        raise HTTPException(409, "La sopa aún no está lista.")
+    item.soup_status = "SERVED"
+    db.commit()
+    return {"soup_status": "SERVED"}

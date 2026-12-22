@@ -6,7 +6,7 @@ from sqlalchemy import (
     Boolean,
     Integer,
     ForeignKey,
-    Text
+    Text, JSON
 )
 
 from sqlalchemy.dialects.postgresql import UUID
@@ -117,6 +117,11 @@ class Dish(Base):
         Boolean,
         default=True
     )
+
+    customization: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    soup_first: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    soup_preparation_time: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    soup_auto_ready: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     category = relationship("Category")
 

@@ -1025,7 +1025,7 @@ function renderDishes() {
                     <div class="dish-actions">
 
                         ${
-                            quantity > 0
+                            dish.customization?.length ? `<button type="button" class="add-dish" data-action="add" data-dish-id="${escapeHtml(dish.id)}">Personalizar +</button>` : quantity > 0
                                 ? `
 
                                     <div class="quantity-control">
@@ -1156,7 +1156,9 @@ function getCartQuantity(dishId) {
 }
 
 
+let configuredCartSequence=0;
 function addToCart(dish) {
+    if(dish.customization?.length){openDishOptions(dish);return;}
 
     const item =
         cart.find(
@@ -1183,6 +1185,7 @@ function addToCart(dish) {
 
             quantity: 1,
 
+            source_id: dish.id,
             is_product: Boolean(dish.is_product)
         });
     }
@@ -1265,6 +1268,7 @@ function renderCart() {
                             item.name
                         )}
                     </h4>
+                    ${item.optionSummary ? `<small>${escapeHtml(item.optionSummary)}</small>` : ""}
 
                     <span>
                         ${formatCurrency(
@@ -1340,13 +1344,9 @@ function renderCart() {
                                 String(id)
                         );
 
-                    if (
-                        action === "add" &&
-                        dish
-                    ) {
-
-                        addToCart(dish);
-
+                    if (action === "add") {
+                        const line=cart.find(x=>String(x.id)===String(id));
+                        if(line){line.quantity++;renderDishes();renderCart();}
                     }
 
                     if (
@@ -1387,7 +1387,7 @@ function renderComandaPrint(win, confirmationCode = null) {
 
     const total = cart.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0);
     const tableName = selectedTable.name || `Mesa ${selectedTable.number}`;
-    const rows = cart.map(item => `<tr><td>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}</td><td>${formatCurrency(Number(item.price || 0) * Number(item.quantity || 0))}</td></tr>`).join("");
+    const rows = cart.map(item => `<tr><td>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}${item.optionSummary ? `<br><small>${escapeHtml(item.optionSummary)}</small>` : ""}</td><td>${formatCurrency(Number(item.price || 0) * Number(item.quantity || 0))}</td></tr>`).join("");
     const isPrepayment = Boolean(selectedTable.prepayment_required);
     const mode = isPrepayment ? "PAGO ANTICIPADO · LLEVAR A CAJA" : "COMANDA DE MESA";
     const codeBlock = isPrepayment && confirmationCode ? `<div class="code"><small>CÓDIGO DE COMANDA</small><strong>${escapeHtml(confirmationCode)}</strong><span>Entrégalo en Caja para autorizar el paso a cocina.</span></div>` : "";
@@ -1501,8 +1501,9 @@ async function sendOrder() {
 
                     items: cart.map(item => ({
 
-                        dish_id: item.is_product ? null : item.id,
-                        product_id: item.is_product ? item.id : null,
+                        dish_id: item.is_product ? null : (item.source_id || item.id),
+                        product_id: item.is_product ? (item.source_id || item.id) : null,
+                        selections: item.selections || {},
 
                         quantity: item.quantity,
 
@@ -1784,23 +1785,13 @@ async function loadActiveOrders() {
 
         for (const order of activeOrders) {
             const orderId = String(order.id);
-            const readyCount = (order.items || []).filter(
-                item => item.status === "READY"
-            ).length;
-            const state = `${order.status}|${readyCount}`;
-            nextOrderStates.set(orderId, state);
-
-            if (waiterOrdersSnapshotReady) {
-                const previous = waiterKnownOrderStates.get(orderId);
-                if (!previous) {
-                    shouldAlert = true;
-                } else {
-                    const previousReady = Number(previous.split("|")[1] || 0);
-                    if (readyCount > previousReady) {
-                        shouldAlert = true;
-                    }
-                }
-            }
+            const readyKeys = (order.items || []).flatMap(item => [
+                ...(item.status === "READY" ? [item.id+":main"] : []),
+                ...(item.soup_status === "READY" ? [item.id+":soup"] : [])
+            ]);
+            const previous = waiterKnownOrderStates.get(orderId) || [];
+            if (waiterOrdersSnapshotReady && readyKeys.some(key=>!previous.includes(key))) shouldAlert = true;
+            nextOrderStates.set(orderId, readyKeys);
         }
 
         if (waiterOrdersSnapshotReady && shouldAlert) {
@@ -2159,6 +2150,10 @@ function renderActiveOrders(
                                             >
 
                                                 ${
+                                                    order.payment_pending ? "Pendiente de pago" :
+                                                    item.soup_status === "READY" ? `<button type="button" class="item-deliver-button" onclick="waiterItemAction('${escapeHtml(order.id)}','${escapeHtml(item.id)}','serve-soup')">✓ Entregar sopa</button> <strong>${escapeHtml(item.soup_name || "Sopa")}</strong> ${item.soup_ready_method==="AUTO"?"· Verificar disponibilidad":""} ${item.status==="READY"?"· Fuerte listo":""}` :
+                                                    item.soup_status === "PENDING" ? "Sopa en preparación" :
+                                                    item.waiter_managed && ["PENDING","PREPARING","READY"].includes(item.status) ? `<button type="button" class="item-deliver-button" onclick="serveOrderItem('${escapeHtml(order.id)}','${escapeHtml(item.id)}')">✓ Entregar bebida</button>` :
                                                     item.status === "READY"
                                                         ? `
                                                             <button
@@ -2166,7 +2161,7 @@ function renderActiveOrders(
                                                                 class="item-deliver-button"
                                                                 onclick="serveOrderItem('${escapeHtml(order.id)}','${escapeHtml(item.id)}')"
                                                             >
-                                                                ✓ Entregar
+                                                                ✓ ${item.soup_status ? "Entregar fuerte" : "Entregar"}
                                                             </button>
                                                           `
                                                         : item.status === "SERVED"
@@ -2920,3 +2915,45 @@ setInterval(
 document.getElementById("enableWaiterPush")?.addEventListener("click", async()=>{try{await window.ImperioPush.enable();alert("🔔 Alertas del mesero activadas.")}catch(e){alert(e.message||"No se pudieron activar las alertas.")}});
 
 document.getElementById("logoutWaiter")?.addEventListener("click",()=>{localStorage.removeItem("token");localStorage.removeItem("user");window.location.replace("/login");});
+
+
+async function waiterItemAction(orderId,itemId,action){
+    try{
+        await api(`${API_BASE}/waiter/orders/${encodeURIComponent(orderId)}/items/${encodeURIComponent(itemId)}/${action}`,{method:"PATCH"});
+        await loadActiveOrders();
+    }catch(error){alert(error.message);}
+}
+
+function openDishOptions(dish){
+    const dialog=document.createElement("dialog");
+    dialog.className="order-options-dialog";
+    const groups=dish.customization||[];
+    dialog.innerHTML=`<form><h3>${escapeHtml(dish.name)}</h3>${groups.map((g,i)=>`<fieldset><legend>${escapeHtml(g.name)} ${g.required?"(obligatorio)":""}</legend>
+        ${g.options.map((o,j)=>`<label><input type="${g.multiple?"checkbox":"radio"}" name="group-${i}" value="${j}"> ${escapeHtml(o.name)} ${o.extra?" + "+formatCurrency(o.extra):""}</label>`).join("")}
+        ${!g.required&&!g.multiple?`<label><input type="radio" name="group-${i}" value="" checked> Sin adicional</label>`:""}</fieldset>`).join("")}
+        <p class="option-price"></p><p class="error-state" hidden></p>
+        <div class="dish-actions"><button type="button" class="quantity-btn" data-cancel>Cancelar</button><button type="submit" class="add-dish">Agregar al pedido</button></div></form>`;
+    const form=dialog.querySelector("form");
+    function selection(){
+        const selections={};let extra=0,summary=[],missing=[];
+        groups.forEach((g,i)=>{
+            const choices=[...form.querySelectorAll(`input[name="group-${i}"]:checked`)].filter(el=>el.value!=="").map(el=>g.options[Number(el.value)]);
+            if(g.required&&!choices.length)missing.push(g.name);
+            if(choices.length){selections[g.name]=choices.map(o=>o.name);summary.push(g.name+": "+choices.map(o=>o.name).join(", "));extra+=choices.reduce((sum,o)=>sum+Number(o.extra||0),0);}
+        });
+        return {selections,price:Number(dish.price)+extra,optionSummary:summary.join(" · "),missing};
+    }
+    function update(){dialog.querySelector(".option-price").textContent="Total por plato: "+formatCurrency(selection().price);}
+    form.addEventListener("change",update);
+    form.addEventListener("submit",event=>{
+        event.preventDefault();const result=selection();
+        if(result.missing.length||result.optionSummary.length>300){const error=dialog.querySelector(".error-state");error.hidden=false;error.textContent=result.missing.length?"Selecciona: "+result.missing.join(", "):"Demasiadas indicaciones.";return;}
+        const existing=cart.find(item=>item.source_id===dish.id&&JSON.stringify(item.selections)===JSON.stringify(result.selections));
+        if(existing)existing.quantity++;
+        else cart.push({id:dish.id+"-option-"+(++configuredCartSequence),source_id:dish.id,name:dish.name,quantity:1,is_product:false,...result});
+        dialog.close();renderDishes();renderCart();
+    });
+    dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+    dialog.addEventListener("close",()=>dialog.remove());
+    document.body.append(dialog);update();dialog.showModal();
+}

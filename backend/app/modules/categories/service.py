@@ -1,4 +1,7 @@
 from uuid import UUID
+from app.modules.waiter.workflow import is_beverage_category_name
+from fastapi import HTTPException
+from app.modules.products.model import Product
 
 from app.modules.categories.model import Category
 from app.modules.categories.repository import CategoryRepository
@@ -89,7 +92,7 @@ class CategoryService:
             display_order=data.display_order,
 
             active=data.active,
-            station_id=data.station_id
+            station_id=None if is_beverage_category_name(data.name) else data.station_id
 
         )
 
@@ -119,10 +122,17 @@ class CategoryService:
 
             )
 
-        if data.station_id is not None:
+        if "station_id" in data.model_fields_set:
             categoria.station_id = data.station_id
 
         if data.name is not None:
+            if is_beverage_category_name(categoria.name) and not is_beverage_category_name(data.name):
+                missing = self.repository.db.query(Product.id).filter(
+                    Product.category_id == categoria.id, Product.station_id.is_(None),
+                    Product.archived.is_(False)
+                ).first()
+                if missing:
+                    raise HTTPException(409, "Hay bebidas sin estación. Mueve los productos a una categoría con estación antes de cambiar el nombre.")
 
             repetida = self.repository.get_by_name(data.name)
 
@@ -156,6 +166,8 @@ class CategoryService:
 
             categoria.active = data.active
 
+        if is_beverage_category_name(categoria.name):
+            categoria.station_id = None
         return self.repository.update(categoria)
 
     # ==========================================

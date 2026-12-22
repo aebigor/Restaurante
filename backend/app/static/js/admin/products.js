@@ -5,6 +5,7 @@
 const API = "/api/products/";
 
 let productos = [];
+function productText(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
 
 
 // =====================================================
@@ -147,7 +148,9 @@ async function cargarProductos(){
 
         }
 
-        productos=await respuesta.json();
+        productos=(await respuesta.json()).map(p=>({...p,status:!p.active?"HIDDEN":p.stock>0?"ACTIVE":"OUT"}));
+        const select=document.getElementById("filterCategory");
+        if(select){const selection=select.value;select.replaceChildren(new Option("Todas las categorías",""));for(const name of new Set(productos.map(p=>p.category).filter(Boolean)))select.add(new Option(name,name));select.value=selection;}
 
         pintarProductos(productos);
 
@@ -216,13 +219,13 @@ function pintarProductos(lista){
 
                 <div class="product-name">
 
-                    ${producto.name}
+                    ${productText(producto.name)}
 
                 </div>
 
                 <div class="product-category">
 
-                    ${producto.category}
+                    ${productText(producto.category)}
 
                 </div>
 
@@ -236,7 +239,7 @@ function pintarProductos(lista){
 
                     <span>
 
-                        ${producto.station}
+                        ${productText(producto.station)}
 
                     </span>
 
@@ -252,7 +255,7 @@ function pintarProductos(lista){
 
                     <button
                         class="btn-edit"
-                        onclick="editarProducto(${producto.id})">
+                        onclick="editarProducto('${producto.id}')">
 
                         Editar
 
@@ -260,7 +263,7 @@ function pintarProductos(lista){
 
                     <button
                         class="btn-delete"
-                        onclick="eliminarProducto(${producto.id})">
+                        onclick="eliminarProducto('${producto.id}')">
 
                         Eliminar
 
@@ -353,7 +356,7 @@ function filtrarProductos(){
 
             ||
 
-            producto.code.toLowerCase().includes(texto);
+            String(producto.code || "").toLowerCase().includes(texto);
 
         if(!coincide){
 
@@ -411,13 +414,13 @@ async function eliminarProducto(id){
 
     }
 
-    await fetch(API+id,{
-
-        method:"DELETE"
-
-    });
-
-    cargarProductos();
+    try {
+        const token=localStorage.getItem("token");
+        const response=await fetch(API+id,{method:"DELETE",headers:{Authorization:`Bearer ${token}`}});
+        const result=await response.json();
+        if(!response.ok) throw Error(result.detail || "No se pudo eliminar.");
+        await cargarProductos();
+    } catch(error){alert(error.message);}
 
 }
 

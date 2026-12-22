@@ -69,6 +69,8 @@ class Product(Base):
     )
 
 
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
     category_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("categories.id"),
@@ -76,10 +78,10 @@ class Product(Base):
     )
 
 
-    station_id: Mapped[uuid.UUID] = mapped_column(
+    station_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("stations.id"),
-        nullable=False
+        nullable=True
     )
 
 

@@ -1,10 +1,11 @@
 import uuid
+from datetime import datetime
 
 from sqlalchemy import (
     Integer,
     ForeignKey,
     Numeric,
-    String
+    String, Boolean, DateTime
 )
 
 from sqlalchemy.orm import (
@@ -70,6 +71,16 @@ class OrderItem(Base):
         String(30),
         default="PENDING"
     )
+
+    dispatch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    waiter_managed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    soup_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    preparation_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    soup_preparation_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    soup_auto_ready: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    soup_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    soup_ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    soup_ready_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     # ======================================================
     # RELACIONES

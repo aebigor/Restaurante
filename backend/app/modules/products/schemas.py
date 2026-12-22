@@ -3,6 +3,11 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict
 
 
+class RecipeRow(BaseModel):
+    inventory_item_id: UUID
+    quantity_per_sale: Decimal = Field(gt=0)
+
+
 class ProductCreate(BaseModel):
     name: str = Field(min_length=2, max_length=150)
     code: str | None = None
@@ -12,7 +17,8 @@ class ProductCreate(BaseModel):
     stock: int = Field(default=0, ge=0)
     active: bool = True
     category_id: UUID
-    station_id: UUID
+    station_id: UUID | None = None
+    inventory_recipe: list[RecipeRow] | None = None
 
 
 class ProductResponse(BaseModel):
@@ -25,8 +31,11 @@ class ProductResponse(BaseModel):
     stock: int
     active: bool
     category_id: UUID
-    station_id: UUID
+    station_id: UUID | None = None
     category: str | None = None
     station: str | None = None
+    waiter_managed: bool = False
+
+    inventory_recipe: list[RecipeRow] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

@@ -50,6 +50,7 @@ if (form) {
                 Parrilla: "/kitchen",
                 Sopas: "/kitchen",
                 Domiciliario: "/domiciliario",
+                Contador: "/contador",
                 Cliente: "/"
             };
 
@@ -60,7 +61,8 @@ if (form) {
                 "Cocina",
                 "Parrilla",
                 "Sopas",
-                "Domiciliario"
+                "Domiciliario",
+                "Contador"
             ];
 
             // Login administrativo

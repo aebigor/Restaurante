@@ -1,11 +1,12 @@
 const API = "/api/products/";
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     const form = document.getElementById("productForm");
     if (!form) return;
 
-    loadCategories();
-    loadStations();
+    try { await Promise.all([loadCategories(),loadStations()]); } catch(error){alert(error.message);return;}
+    document.getElementById("category").addEventListener("change",syncProductStation);
+    syncProductStation();
     initPreview();
     form.addEventListener("submit", saveProduct);
 });
@@ -15,13 +16,14 @@ async function saveProduct(e) {
 
     const button = document.querySelector('#productForm button[type="submit"]');
     const categoryId = document.getElementById("category").value;
-    const stationId = document.getElementById("station").value;
+    const direct=productDirect();
+    const stationId = direct ? null : document.getElementById("station").value;
 
     if (!categoryId) {
         alert("Selecciona una categoría para el producto.");
         return;
     }
-    if (!stationId) {
+    if (!direct && !stationId) {
         alert("Selecciona la estación que atenderá este producto.");
         return;
     }
@@ -31,11 +33,11 @@ async function saveProduct(e) {
         code: document.getElementById("code").value.trim() || null,
         description: document.getElementById("description").value.trim() || null,
         price: Number(document.getElementById("price").value),
-        preparation_time: Number(document.getElementById("preparation_time").value || 0),
-        stock: Number(document.getElementById("stock").value || 0),
+        preparation_time: direct ? 0 : Number(document.getElementById("preparation_time").value || 0),
+        stock: document.getElementById("status").value==="OUT"?0:Number(document.getElementById("stock").value || 0),
         category_id: categoryId,
         station_id: stationId,
-        active: document.getElementById("status").value === "ACTIVE"
+        active: document.getElementById("status").value !== "HIDDEN"
     };
 
     if (!data.name || data.price <= 0) {

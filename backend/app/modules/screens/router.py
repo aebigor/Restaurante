@@ -56,41 +56,7 @@ def station_queue(station_id: str, db: Session = Depends(get_db)):
               .filter(Screen.station_id == station.id, Screen.active == True)
               .order_by(Screen.name.asc()).first())
 
-    rows = (db.query(KitchenQueue)
-            .filter(KitchenQueue.station_id == station.id,
-                    KitchenQueue.status.in_(["WAITING", "PREPARING"]))
-            .options(joinedload(KitchenQueue.order_item).joinedload(OrderItem.dish),
-                     joinedload(KitchenQueue.order_item).joinedload(OrderItem.product))
-            .order_by(KitchenQueue.created_at.asc()).all())
-
-    from app.modules.orders.model import Order
-    from app.modules.sessions.model import Session as RestaurantSession
-    from app.modules.tables.model import Table
-
-    result = []
-    for q in rows:
-        item = q.order_item
-        source = item.dish if item and item.dish else item.product
-        table_number = None
-        if item:
-            order = db.query(Order).filter(Order.id == item.order_id).first()
-            if order:
-                sess = db.query(RestaurantSession).filter(RestaurantSession.id == order.session_id).first()
-                if sess:
-                    table = db.query(Table).filter(Table.id == sess.table_id).first()
-                    table_number = table.number if table else None
-        result.append({
-            "id": str(q.id),
-            "name": source.name if source else "Producto",
-            "quantity": item.quantity if item else 1,
-            "status": q.status,
-            "created_at": q.created_at,
-            "started_at": q.started_at,
-            "finished_at": q.finished_at,
-            "preparation_time": int(getattr(source, "preparation_time", 0) or 0),
-            "order_id": str(item.order_id) if item else None,
-            "table": table_number
-        })
+    result = _station_items(db, station.id)
 
     if screen:
         screen.last_seen_at = datetime.utcnow()
@@ -118,21 +84,49 @@ def screen_queue(code: str, db: Session = Depends(get_db)):
     screen = db.query(Screen).filter(Screen.code == code, Screen.active == True).first()
     if not screen: raise HTTPException(404, "Pantalla no encontrada")
     screen.last_seen_at = datetime.utcnow()
-    rows = db.query(KitchenQueue).filter(KitchenQueue.station_id == screen.station_id, KitchenQueue.status.in_(["WAITING", "PREPARING"])).options(joinedload(KitchenQueue.order_item).joinedload(OrderItem.dish), joinedload(KitchenQueue.order_item).joinedload(OrderItem.product)).order_by(KitchenQueue.created_at.asc()).all()
+    result = _station_items(db, screen.station_id)
     db.commit()
-    result=[]
+    return {"screen": screen.name, "station_id": str(screen.station_id), "items": result}
+
+
+def _station_items(db, station_id):
+    from app.modules.kitchen_queue.model import KitchenQueue
+    from app.modules.order_items.model import OrderItem
     from app.modules.orders.model import Order
     from app.modules.sessions.model import Session as RestaurantSession
     from app.modules.tables.model import Table
-    for q in rows:
-        item=q.order_item; source=(item.dish if item and item.dish else item.product)
-        table_number = None
-        if item:
-            order = db.query(Order).filter(Order.id == item.order_id).first()
-            if order:
-                sess = db.query(RestaurantSession).filter(RestaurantSession.id == order.session_id).first()
-                if sess:
-                    table = db.query(Table).filter(Table.id == sess.table_id).first()
-                    table_number = table.number if table else None
-        result.append({"id":str(q.id),"name":source.name if source else "Producto","quantity":item.quantity if item else 1,"status":q.status,"created_at":q.created_at,"started_at":q.started_at,"finished_at":q.finished_at,"preparation_time":int(getattr(source, "preparation_time", 0) or 0),"order_id":str(item.order_id) if item else None,"table":table_number})
-    return {"screen": screen.name, "station_id":str(screen.station_id), "items":result}
+    from app.modules.waiter.workflow import waiter_managed, preparation_minutes, soup_minutes, soup_automatic
+    from sqlalchemy.orm import joinedload
+    from sqlalchemy import or_, and_
+
+    rows = (db.query(KitchenQueue, Table.number)
+            .join(OrderItem, OrderItem.id == KitchenQueue.order_item_id)
+            .join(Order, Order.id == OrderItem.order_id)
+            .outerjoin(RestaurantSession, RestaurantSession.id == Order.session_id)
+            .outerjoin(Table, Table.id == RestaurantSession.table_id)
+            .filter(KitchenQueue.station_id == station_id,
+                    KitchenQueue.status.in_(["WAITING", "PREPARING"]),
+                    OrderItem.status.in_(["PENDING", "PREPARING"]),
+                    Order.status.in_(["OPEN", "PREPARING", "READY", "PENDING_PAYMENT"]),
+                    Order.served_at.is_(None),
+                    or_(RestaurantSession.status == "OPEN", and_(Order.session_id.is_(None), Order.order_type.in_(["ONLINE", "DOMICILIO"]))))
+            .options(joinedload(KitchenQueue.order_item).joinedload(OrderItem.dish),
+                     joinedload(KitchenQueue.order_item).joinedload(OrderItem.product))
+            .order_by(KitchenQueue.created_at.asc(), KitchenQueue.id.asc()).all())
+    result = []
+    for q, table in rows:
+        item = q.order_item
+        if table is not None and waiter_managed(item):
+            continue
+        source = item.dish or item.product
+        result.append({
+            "id": str(q.id), "name": source.name if source else "Producto",
+            "quantity": item.quantity, "status": q.status, "created_at": q.created_at,
+            "started_at": q.started_at, "finished_at": q.finished_at,
+            "preparation_time": preparation_minutes(item), "order_id": str(item.order_id),
+            "dispatch_id": str(item.dispatch_id) if item.dispatch_id else None,
+            "notes": item.notes, "soup_status": item.soup_status, "table": table,
+            "soup_name": item.soup_name, "soup_preparation_time": soup_minutes(item) if item.soup_status else None,
+            "soup_auto_ready": soup_automatic(item) if item.soup_status else False, "soup_ready_method": item.soup_ready_method,
+        })
+    return result

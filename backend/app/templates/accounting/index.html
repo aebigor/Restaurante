@@ -1,0 +1,60 @@
+{% extends "layouts/base.html" %}
+{% block title %}Contabilidad | El Imperio del Barril{% endblock %}
+{% block css %}
+<link rel="stylesheet" href="/static/css/admin/dashboard.css">
+<link rel="stylesheet" href="/static/css/accounting/index.css?v=20261218">
+{% endblock %}
+{% block content %}
+<header class="account-top">
+    <a class="account-brand" href="/contador"><img src="/static/img/logo.png" alt="El Imperio del Barril"><div><strong>El Imperio del Barril</strong><small>Contabilidad</small></div></a>
+    <div class="account-top-actions"><span id="accountUser"></span><a id="adminBack" href="/admin" hidden>Administración</a><button id="accountLogout" type="button">Cerrar sesión</button></div>
+</header>
+<main class="admin-main account-page">
+    <header class="admin-welcome"><div><h1>Contabilidad</h1><p>Consulta las ventas cobradas y el arqueo de cada caja.</p></div>
+        <button class="account-btn account-download" id="downloadExcel" disabled type="button">↓ Descargar Excel semanal</button></header>
+    <section class="admin-panel-box account-filters" aria-label="Seleccionar semana">
+        <div><label for="weekDate">Semana de consulta</label><div class="account-week-controls">
+            <button type="button" id="prevWeek" class="account-btn secondary" aria-label="Semana anterior">‹</button>
+            <input id="weekDate" type="date" min="1900-01-01" max="9998-12-31">
+            <button type="button" id="nextWeek" class="account-btn secondary" aria-label="Semana siguiente">›</button>
+            <button type="button" id="currentWeek" class="account-btn secondary">Semana actual</button></div></div>
+        <div><strong id="weekPeriod">—</strong><small>De lunes a domingo · Hora Colombia</small></div>
+        <button type="button" id="refreshWeekly" class="account-btn secondary">↻ Actualizar</button>
+    </section>
+    <p id="accountStatus" class="account-status" role="status" aria-live="polite">Cargando ventas…</p>
+    <div id="reportContent" hidden>
+        <section class="account-metrics">
+            <article class="account-metric primary"><span>Total de ventas cobradas</span><strong id="totalAmount">—</strong><small id="totalCount">—</small></article>
+            <article class="account-metric"><span>Efectivo</span><strong id="cashAmount">—</strong></article>
+            <article class="account-metric"><span>Tarjeta</span><strong id="cardAmount">—</strong></article>
+            <article class="account-metric"><span>Transferencias</span><strong id="transferAmount">—</strong></article>
+            <article class="account-metric"><span>Otros medios</span><strong id="otherAmount">—</strong></article>
+        </section>
+        <div class="account-two">
+            <section class="admin-panel-box"><div class="panel-heading"><h2>Ventas por día</h2></div><div class="account-table-wrap"><table class="account-table"><thead><tr><th>Día</th><th class="number">Cobros</th><th class="number">Total</th></tr></thead><tbody id="dailyRows"></tbody></table></div></section>
+            <section class="admin-panel-box"><div class="panel-heading"><h2>Medios de pago</h2></div><div class="account-table-wrap"><table class="account-table"><thead><tr><th>Método</th><th class="number">Cobros</th><th class="number">Ingresos</th></tr></thead><tbody id="methodRows"></tbody></table></div><p class="account-note">Retiros de efectivo de la semana: <strong id="withdrawalsAmount">—</strong></p></section>
+        </div>
+        <section class="admin-panel-box account-section">
+            <div class="panel-heading"><h2>Cierres de caja <span class="account-count" id="closureCount"></span></h2></div>
+            <p class="account-note">Los cierres son turnos completos y pueden incluir cobros de otras semanas. No debes sumar sus totales nuevamente al ingreso semanal.</p>
+            <div class="account-table-wrap"><table class="account-table">
+                <thead><tr><th>Caja / responsable</th><th>Apertura y cierre</th><th class="number">Venta turno</th><th class="number">Venta en semana</th><th class="number">Efectivo esperado</th><th class="number">Contado</th><th class="number">Diferencia</th><th>Detalle</th></tr></thead>
+                <tbody id="closureRows"></tbody>
+            </table></div>
+        </section>
+        <section class="admin-panel-box account-section">
+            <div class="panel-heading account-sales-heading"><h2>Ventas de la semana</h2><label class="account-search"><span>Buscar cobro</span><input type="search" id="salesSearch" placeholder="Mesa, cajero, método, ID…"></label></div>
+            <div class="account-table-wrap"><table class="account-table">
+                <thead><tr><th>Fecha y hora</th><th>Cobro</th><th>Origen</th><th>Cajero</th><th>Método</th><th>Referencia</th><th class="number">Importe</th></tr></thead><tbody id="salesRows"></tbody>
+            </table></div>
+            <div class="account-pagination"><span id="salesPageLabel"></span><div><button class="account-btn secondary" id="salesPrev" type="button">Anterior</button> <button class="account-btn secondary" id="salesNext" type="button">Siguiente</button></div></div>
+        </section>
+        <section class="admin-panel-box account-section"><div class="panel-heading"><h2>Retiros de la semana</h2></div><div class="account-table-wrap"><table class="account-table"><thead><tr><th>Fecha</th><th>Cajero</th><th>Motivo</th><th>Beneficiario</th><th class="number">Importe</th></tr></thead><tbody id="withdrawalRows"></tbody></table></div></section>
+    </div>
+</main>
+<dialog id="closureDialog" class="account-dialog" aria-labelledby="closureTitle">
+    <header class="account-dialog-header"><h2 id="closureTitle">Detalle del cierre</h2><button class="account-btn secondary" id="closeClosure" type="button">Cerrar ×</button></header>
+    <div id="closureDetail" aria-live="polite"></div>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="/static/js/accounting/index.js?v=20261218"></script>{% endblock %}

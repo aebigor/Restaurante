@@ -663,7 +663,7 @@ async function loadBoard() {
 // MARCAR LISTO Y MOVER AL HISTORIAL
 // ==========================================================
 async function changeStatus(queueId) {
-    const button = document.querySelector(`[data-item-id="${CSS.escape(String(queueId))}"] button`);
+    const button = document.querySelector(`[data-item-id="${CSS.escape(String(queueId))}"] .main-ready-btn`);
     if (button) { button.disabled = true; button.textContent = "Avisando al mesero…"; }
     try {
         const response = await fetch(`/api/kitchen-queue/${encodeURIComponent(queueId)}/finish`, { method: "PATCH" });
@@ -704,46 +704,72 @@ async function loadHistory() {
 // RENDER COLA
 // ==========================================================
 
+function courseTimer(item, limit, title, kind, auto=false) {
+    return `<section class="course-timing ${kind}-timing" data-course="${kind}">
+        <div class="ticket-head"><strong>${escapeHtml(title)}</strong><small class="timer-state">EN PREPARACIÓN</small></div>
+        <div class="course-clock"><div class="timer" data-created="${escapeHtml(item.created_at)}" data-limit="${limit}" data-auto="${auto?'true':'false'}"></div><div class="prep-target"></div></div>
+        ${kind==="soup" ? `<button type="button" class="soup-ready-btn" onclick="markSoupReady('${escapeHtml(item.id)}',this)">✓ SOPA LISTA</button>` : `<button type="button" class="main-ready-btn ${item.soup_status==="PENDING"?'station-locked':''}" onclick="changeStatus('${escapeHtml(item.id)}')" ${item.soup_status==="PENDING"?'disabled':''}>✓ ${item.soup_status?"BANDEJA LISTA":"LISTO PARA EL MESERO"}</button>`}
+    </section>`;
+}
+
 function render() {
     const root = document.getElementById("queue");
     if (!items.length) {
         root.innerHTML = `<div class="empty-panel queue-empty"><div class="empty-icon">✓</div><strong>No hay comandas pendientes</strong><span>Los nuevos pedidos aparecerán automáticamente.</span></div>`;
         return;
     }
-    root.innerHTML = items.map(item => {
-        const waiting = item.status === "WAITING";
-        const preparing = item.status === "PREPARING";
-        const ready = item.status === "READY";
-        const prepLimit = Math.max(0, Number(item.preparation_time || 0));
-        const prepSeconds = preparing && item.started_at ? elapsedFrom(item.started_at) : 0;
-        const overdue = preparing && prepLimit > 0 && prepSeconds > prepLimit * 60;
-        const overdueSeconds = overdue ? prepSeconds - prepLimit * 60 : 0;
-        const waitingTime = waiting ? elapsedFrom(item.created_at) : (item.waiting_seconds || (item.started_at ? elapsedBetween(item.created_at, item.started_at) : 0));
-        const preparationTime = preparing ? prepSeconds : (ready && item.started_at && item.finished_at ? elapsedBetween(item.started_at, item.finished_at) : 0);
-        const totalTime = waiting ? waitingTime : (item.finished_at ? elapsedBetween(item.created_at, item.finished_at) : waitingTime + preparationTime);
-        const stateClass = overdue ? "overdue" : (ready ? "ready" : String(item.status).toLowerCase());
-        return `<article class="ticket ${stateClass}" data-item-id="${escapeHtml(item.id)}">
-            <div class="ticket-head"><small>COMANDA ${item.order_id ? escapeHtml(item.order_id.slice(0, 8).toUpperCase()) : "—"} · MESA ${escapeHtml(item.table || "—")}</small><small>${waiting ? "NUEVA" : ready ? "LISTO · ESPERA MESERO" : overdue ? "⚠ ATRASADO" : "PREPARANDO"}</small></div>
+    const groups = new Map();
+    for (const item of items) {
+        const key = item.dispatch_id || item.order_id || item.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+    }
+    root.innerHTML = [...groups.values()].map(group => {
+        const first = group[0];
+        return `<section class="ticket waiting"><div class="ticket-head"><small>COMANDA ${escapeHtml((first.order_id || "").slice(0,8).toUpperCase())} · MESA ${escapeHtml(first.table ?? "—")}</small><small>ENVÍO ${escapeHtml((first.dispatch_id || first.id).slice(0,6).toUpperCase())}</small></div>
+        ${group.map(item => {
+            const limit = Math.max(0, Number(item.preparation_time || 0));
+            const hasSoup=Boolean(item.soup_status);
+            const isSoupPending=item.soup_status==="PENDING";
+            // The soup choice is displayed in its own section. The remaining
+            // choices stay legible in the main plate even after soup release.
+            const notes=String(item.notes||"").split(" · ").filter(line=>!hasSoup || !/^(sopa(s)?|tipo de sopa)\s*:/i.test(line.trim()));
+            const soupName=item.soup_name || (String(item.notes||"").split(" · ").find(line=>/^(sopa(s)?|tipo de sopa)\s*:/i.test(line.trim()))||"").split(":").slice(1).join(":").trim() || "Tipo no registrado";
+            return `<article class="ticket waiting" data-item-id="${escapeHtml(item.id)}">
             <h2>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}</h2>
-            ${waiting ? `<div class="time-main-label">ESPERA EN COCINA</div><div class="timer" data-mode="waiting" data-created="${escapeHtml(item.created_at)}">${fmt(waitingTime)}</div>${prepLimit ? `<div class="target-time">⏱ Tiempo objetivo: <b>${prepLimit} min</b></div>` : ""}` : ready ? `<div class="ready-banner">✓ LISTO — esperando que el mesero marque <b>ENTREGADO</b></div><div class="time-grid"><div><span>ESPERA</span><strong>${fmt(waitingTime)}</strong></div><div><span>PREPARACIÓN</span><strong>${fmt(preparationTime)}</strong></div><div><span>TOTAL</span><strong>${fmt(totalTime)}</strong></div></div>` : `<div class="time-grid"><div><span>ESPERA</span><strong>${fmt(waitingTime)}</strong></div><div><span>PREPARACIÓN</span><strong class="preparation-timer" data-started="${escapeHtml(item.started_at)}">${fmt(prepSeconds)}</strong></div><div><span>TOTAL</span><strong class="total-timer" data-created="${escapeHtml(item.created_at)}">${fmt(waitingTime + prepSeconds)}</strong></div></div><div class="prep-target ${overdue ? "late" : ""}">${overdue ? `⚠ ATRASADO <b>${fmt(overdueSeconds)}</b> · objetivo ${prepLimit} min` : `⏱ Objetivo ${prepLimit ? prepLimit + " min" : "sin límite"}`}</div>`}
-            <button onclick="changeStatus('${escapeHtml(item.id)}')">✓ LISTO PARA EL MESERO</button>
-        </article>`;
+            ${notes.length && notes.some(Boolean) ? `<div class="kitchen-indications">${notes.filter(Boolean).map(line=>`<div>${escapeHtml(line)}</div>`).join("")}</div>` : ""}
+            <div class="course-grid ${isSoupPending?'with-soup':''}">
+            ${isSoupPending ? courseTimer(item, Math.max(1,Number(item.soup_preparation_time||2)), "SOPA · "+soupName, "soup", item.soup_auto_ready!==false) : ""}
+            ${courseTimer(item,limit,hasSoup?"BANDEJA / PLATO FUERTE":"PREPARACIÓN","main")}
+            </div></article>`;
+        }).join("")}</section>`;
     }).join("");
+    tickTimers();
 }
 
 function tickTimers() {
-    document.querySelectorAll(".timer[data-mode='waiting']").forEach(element => element.textContent = fmt(elapsedFrom(element.dataset.created)));
-    document.querySelectorAll(".preparation-timer").forEach(element => {
-        const seconds = elapsedFrom(element.dataset.started); element.textContent = fmt(seconds);
-        const ticket = element.closest('.ticket'); const item = items.find(x => String(x.id) === String(ticket?.dataset.itemId));
-        if (!ticket || !item || item.status !== 'PREPARING') return;
-        const limit = Number(item.preparation_time || 0) * 60; const overdue = limit > 0 && seconds > limit;
-        ticket.classList.toggle('overdue', overdue);
-        const target = ticket.querySelector('.prep-target');
-        if (target) target.classList.toggle('late', overdue);
-        if (target && overdue) target.innerHTML = `⚠ ATRASADO <b>${fmt(seconds - limit)}</b> · objetivo ${Number(item.preparation_time)} min`;
+    document.querySelectorAll(".timer[data-created][data-limit]").forEach(element => {
+        const elapsed = elapsedFrom(element.dataset.created);
+        const limit = Number(element.dataset.limit) * 60;
+        const late = limit > 0 && elapsed >= limit;
+        const timing = element.closest(".course-timing");
+        const autoDue=late && element.dataset.auto==="true" && elapsed-limit<15;
+        element.textContent = fmt(elapsed);
+        timing.classList.toggle("overdue", late && !autoDue);
+        timing.querySelector(".timer-state").textContent = autoDue ? "AVISANDO AL MESERO" : late ? "⚠ ATRASADO" : "EN PREPARACIÓN";
+        const target = timing.querySelector(".prep-target");
+        target.classList.toggle("late", late && !autoDue);
+        target.textContent = !limit ? "Sin tiempo objetivo" : autoDue ? "Tiempo cumplido · avisando" : late && element.dataset.auto==="true" ? "Aviso pendiente · marca sopa lista" : late ? `ATRASADO ${fmt(elapsed-limit)}` : `Restan ${fmt(limit-elapsed)} · objetivo ${limit/60} min`;
     });
-    document.querySelectorAll(".total-timer").forEach(element => element.textContent = fmt(elapsedFrom(element.dataset.created)));
+}
+
+async function markSoupReady(id, button){
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/kitchen-queue/${encodeURIComponent(id)}/soup-ready`,{method:"PATCH",headers:{Authorization:`Bearer ${localStorage.getItem("token")}`}});
+        if(!response.ok)throw Error((await response.json()).detail || "No se pudo marcar la sopa.");
+        await loadBoard();
+    }catch(error){alert(error.message);button.disabled=false;}
 }
 
 // ==========================================================

@@ -6,6 +6,8 @@ from app.modules.products.model import Product
 from app.modules.dishes.model import Dish
 from app.modules.order_batches.service import OrderBatchService
 from app.modules.kitchen_queue.model import KitchenQueue
+from app.modules.orders.model import Order
+from app.modules.waiter.workflow import is_beverage
 
 repository = OrderItemRepository()
 batch_service = OrderBatchService()
@@ -23,6 +25,18 @@ class OrderItemService:
         source = dish or product
         station_id = source.station_id
         price = source.price
+        order = db.query(Order).filter(Order.id == data.order_id).first()
+        if not order:
+            raise HTTPException(404, "Pedido no encontrado.")
+        if is_beverage(source) and order.session_id is not None:
+            item = OrderItem(order_id=data.order_id, product_id=data.product_id, dish_id=data.dish_id,
+                             quantity=data.quantity, unit_price=price, total=price * data.quantity, notes=data.notes,
+                             waiter_managed=True, preparation_minutes=0,
+                             status="PENDING" if order.status == "PENDING_PAYMENT" else "READY")
+            repository.create(db, item)
+            return {"message": "Bebida disponible para el mesero", "batch": None, "queue": None, "item": str(item.id)}
+        if not station_id:
+            raise HTTPException(400, "Este producto no tiene estación de preparación.")
         batch = batch_service.get_or_create(db, data.order_id, station_id)
         item = OrderItem(order_id=data.order_id, product_id=data.product_id, dish_id=data.dish_id, quantity=data.quantity, unit_price=price, total=price * data.quantity, notes=data.notes)
         repository.create(db, item)

@@ -10,6 +10,7 @@ async function apiJson(url, options = {}) {
         ...options,
         headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${localStorage.getItem("token")}`,
             ...(options.headers || {})
         }
     });
@@ -63,6 +64,11 @@ async function loadDish() {
     const dish = await apiJson(`${API}${encodeURIComponent(DISH_ID)}`);
 
     setValue("name", dish.name);
+    document.getElementById("soupFirst").checked=Boolean(dish.soup_first);
+    (dish.customization||[]).forEach(addDishOptionGroup);
+    document.getElementById("soupPreparationTime").value=dish.soup_preparation_time ?? 2;
+    document.getElementById("soupAutoReady").checked=dish.soup_auto_ready!==false;
+    syncSoupSettings();
     setValue("price", dish.price);
     setValue("portion", dish.portion);
     setValue("preparation_time", dish.preparation_time);
@@ -122,6 +128,9 @@ async function updateDish(event) {
         }
 
         const data = {
+            customization: collectDishGroups(), soup_first: document.getElementById("soupFirst").checked,
+            soup_preparation_time: Number(document.getElementById("soupPreparationTime").value || 2),
+            soup_auto_ready: document.getElementById("soupAutoReady").checked,
             name: document.getElementById("name").value.trim(),
             price: parseFloat(document.getElementById("price").value),
             category_id: categoryId,

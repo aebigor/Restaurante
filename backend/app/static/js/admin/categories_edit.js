@@ -3,6 +3,7 @@ document.addEventListener(
     async () => {
 
         await loadCategory();
+        document.getElementById("name").addEventListener("input",syncCategoryStation);
 
     }
 );
@@ -28,6 +29,12 @@ async function loadCategory(){
 
 
         const category = await response.json();
+        const stationsResponse=await fetch("/api/stations/");
+        if(!stationsResponse.ok)throw Error("No se pudieron cargar las estaciones");
+        const select=document.getElementById("station");
+        select.replaceChildren(new Option("Sin estación",""));
+        (await stationsResponse.json()).filter(s=>s.active||s.id===category.station_id).forEach(s=>select.add(new Option(s.name,s.id)));
+        select.value=category.station_id||"";
 
 
         document.getElementById("name").value =
@@ -55,6 +62,7 @@ async function loadCategory(){
 
 
 
+        syncCategoryStation();
         updatePreview();
 
 
@@ -121,7 +129,8 @@ document
 
 
                 active:
-                    document.getElementById("active").value === "true"
+                    document.getElementById("active").value === "true",
+                station_id: isDirectBeverageName(document.getElementById("name").value) ? null : (document.getElementById("station").value || null)
 
             };
 
@@ -149,9 +158,8 @@ document
 
                 if(!response.ok){
 
-                    throw new Error(
-                        "Error actualizando categoría"
-                    );
+                    const result = await response.json().catch(()=>({}));
+                    throw new Error(result.detail || "Error actualizando categoría");
 
                 }
 
@@ -172,7 +180,7 @@ document
                 console.error(error);
 
                 alert(
-                    "No se pudo actualizar la categoría"
+                    error.message || "No se pudo actualizar la categoría"
                 );
 
             }

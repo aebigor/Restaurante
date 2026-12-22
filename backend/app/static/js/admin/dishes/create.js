@@ -143,6 +143,9 @@ async function saveDish(event) {
         ========================================== */
 
         const data = {
+            customization: collectDishGroups(), soup_first: document.getElementById("soupFirst").checked,
+            soup_preparation_time: Number(document.getElementById("soupPreparationTime").value || 2),
+            soup_auto_ready: document.getElementById("soupAutoReady").checked,
 
             name:
                 document
@@ -246,7 +249,8 @@ async function saveDish(event) {
 
                     headers: {
                         "Content-Type":
-                            "application/json"
+                            "application/json",
+                        Authorization: `Bearer ${localStorage.getItem("token")}`
                     },
 
                     body:

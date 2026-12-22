@@ -13,6 +13,7 @@
         Parrilla: "kitchen_parrilla",
         Sopas: "kitchen_sopas",
         Domiciliario: "delivery",
+        Contador: "accounting",
         Cliente: "customer"
     };
 
@@ -39,6 +40,7 @@
 
     function roleCandidates() {
         const path = window.location.pathname;
+        if (path.startsWith("/contador")) return ["Contador","Administrador"];
         if (path.startsWith("/admin")) return ["Administrador"];
         if (path.startsWith("/cashier")) return ["Caja"];
         if (path.startsWith("/waiter")) return ["Mesero"];

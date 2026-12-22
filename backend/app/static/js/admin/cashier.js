@@ -717,6 +717,7 @@ function renderAccount(
                         </strong>
 
                         <span>
+                            ${item.notes ? `<small>${escapeHtml(item.notes)}</small>` : ""}
                             ${item.quantity} ×
                             ${money(
                                 item.unit_price
@@ -745,6 +746,7 @@ function renderAccount(
     }
 
 
+    html += `<div class="account-item"><div><strong>Empaque para llevar (icopor)</strong><span>${money(account.takeaway_fee || 0)}</span></div><button type="button" class="btn-refresh" id="takeawayToggle" ${account.can_change_takeaway?"":"disabled"} onclick="toggleTakeaway()">${account.takeaway?"Quitar icopor":"Para llevar + $1.000"}</button></div>`;
     html += `
 
         <div class="account-total">
@@ -1305,3 +1307,14 @@ setInterval(
     30000
 );
 setInterval(loadDeliveryChat, 5000);
+
+async function toggleTakeaway(){
+    if(!selectedAccount || !selectedAccount.can_change_takeaway)return;
+    const button=document.getElementById("takeawayToggle");
+    if(button)button.disabled=true;
+    const sessionId=selectedAccount.session_id;
+    try{
+        await api(`${API}/sessions/${sessionId}/takeaway`,{method:"PATCH",body:JSON.stringify({takeaway:!selectedAccount.takeaway})});
+        if(selectedAccount?.session_id===sessionId)await openAccount(sessionId);
+    }catch(error){alert(error.message);if(button)button.disabled=false;}
+}

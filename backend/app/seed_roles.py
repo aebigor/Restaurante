@@ -11,6 +11,7 @@ roles = [
     "Parrilla",
     "Sopas",
     "Cliente",
+    "Contador",
 ]
 
 for role in roles:

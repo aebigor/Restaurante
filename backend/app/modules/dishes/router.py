@@ -7,6 +7,7 @@ from pathlib import Path
 import uuid
 
 from app.core.database import get_db
+from app.core.dependencies import get_current_user
 
 from .schemas import DishCreate
 from .schemas import DishResponse
@@ -103,10 +104,13 @@ def create_dish(
 
     data: DishCreate,
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
 
 ):
 
+    if not user.role or user.role.name != "Administrador":
+        raise HTTPException(403, "Solo Administración puede crear platos.")
     return service.create(
 
         db,
@@ -130,10 +134,13 @@ def update_dish(
 
     data: DishCreate,
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
 
 ):
 
+    if not user.role or user.role.name != "Administrador":
+        raise HTTPException(403, "Solo Administración puede actualizar platos.")
     dish = service.update(
 
         db,

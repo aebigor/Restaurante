@@ -2218,3 +2218,11 @@ body.modal-open {
 /* Estado de mesa: cliente ya esta comiendo */
 .table-card.eating .table-status { font-weight: 800; }
 .table-card.eating .meal-live-time { font-weight: 700; }
+
+/* Selector de opciones, con los mismos controles del pedido. */
+.order-options-dialog{width:min(92vw,520px);max-height:85vh;border:1px solid #ddd;border-radius:16px;padding:20px;overflow:auto;color:inherit;background:white;}
+.order-options-dialog::backdrop{background:#0008;}
+.order-options-dialog fieldset{padding:10px;margin:10px 0;border:1px solid #ddd;border-radius:8px;}
+.order-options-dialog label{display:block;padding:5px;}
+.order-options-dialog .dish-actions{display:flex;gap:12px;justify-content:flex-end;}
+.order-options-dialog .option-price{font-weight:bold;}

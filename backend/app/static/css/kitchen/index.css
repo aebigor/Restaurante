@@ -61,3 +61,23 @@ button{font:inherit}
 .target-time{margin:8px 0 14px;color:#7c6658;font-size:13px;}
 .ticket button.station-locked{background:#e8dccf;color:#6d594c;cursor:not-allowed;}
 @keyframes kitchenLatePulse{0%,100%{opacity:1}50%{opacity:.72}}
+
+/* Comandas agrupadas por envío, manteniendo los colores y tarjetas existentes. */
+.queue > section.ticket { align-self:start; }
+.queue > section.ticket > article.ticket { margin-top:12px; padding:14px; }
+.queue > section.ticket > article.ticket button + button { margin-top:8px; }
+
+/* Dos preparaciones independientes, sin cambiar los colores del KDS. */
+.kitchen-indications{font-size:clamp(20px,1.45vw,28px);line-height:1.35;font-weight:800;color:var(--barril-texto);margin:10px 0 14px;overflow-wrap:anywhere}
+.kitchen-indications>div{padding:3px 0}
+.course-grid{display:grid;gap:12px}
+.course-grid.with-soup{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.course-timing{border:1px solid var(--barril-borde);border-left:5px solid #f4b942;border-radius:12px;padding:12px;background:#fffaf4;min-width:0}
+.course-timing .ticket-head{align-items:center;flex-wrap:wrap}
+.course-timing .ticket-head strong{font-size:clamp(17px,1.25vw,23px);overflow-wrap:anywhere}
+.course-timing .timer{margin:7px 0;font-size:32px}
+.course-clock{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.course-clock .prep-target{margin:4px 0;flex:1;font-size:15px}
+.course-timing.overdue{border-left-color:#b52c20;background:#fff1ed}
+.course-timing.overdue .timer-state{color:#b52c20}
+@media(max-width:900px){.course-grid.with-soup{grid-template-columns:1fr}}

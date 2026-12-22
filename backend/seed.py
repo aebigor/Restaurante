@@ -153,6 +153,9 @@ domiciliario_role = create_role(
 )
 
 
+# El contador se crea en Administración > Usuarios, sin contraseña predeterminada.
+create_role("Contador", "Consulta de ventas y cierres de caja")
+
 # =====================================================
 # USUARIOS INICIALES
 # =====================================================

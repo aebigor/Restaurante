@@ -62,6 +62,10 @@ class DishService:
 
             available=data.available,
 
+            customization=[g.model_dump() for g in data.customization],
+            soup_first=data.soup_first,
+            soup_preparation_time=data.soup_preparation_time,
+            soup_auto_ready=data.soup_auto_ready,
             active=True
 
         )
@@ -112,6 +116,10 @@ class DishService:
                 "available": dish.available,
 
                 "active": dish.active,
+                "customization": dish.customization,
+                "soup_first": dish.soup_first,
+                "soup_preparation_time": dish.soup_preparation_time,
+                "soup_auto_ready": dish.soup_auto_ready,
 
                 "category_name": (
                     dish.category.name
@@ -200,6 +208,15 @@ class DishService:
         dish.featured = data.featured
 
         dish.available = data.available
+        # Older clients may edit ordinary fields without touching configuration.
+        if "customization" in data.model_fields_set:
+            dish.customization = [g.model_dump() for g in data.customization]
+        if "soup_first" in data.model_fields_set:
+            dish.soup_first = data.soup_first
+        if "soup_preparation_time" in data.model_fields_set:
+            dish.soup_preparation_time = data.soup_preparation_time
+        if "soup_auto_ready" in data.model_fields_set:
+            dish.soup_auto_ready = data.soup_auto_ready
 
 
         return self.repository.update(

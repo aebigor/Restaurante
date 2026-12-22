@@ -121,6 +121,11 @@ async def customer_register(request: Request):
 
 
 
+@router.get("/contador")
+async def accounting_page(request: Request):
+    return templates.TemplateResponse(request=request, name="accounting/index.html", context={})
+
+
 @router.get("/admin/support")
 async def admin_support(request: Request):
     return templates.TemplateResponse(

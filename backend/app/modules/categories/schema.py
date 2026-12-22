@@ -25,7 +25,7 @@ class CategoryBase(BaseModel):
 
     active: bool = True
 
-    station_id: UUID
+    station_id: UUID | None = None
 
     station_name: Optional[str] = None
 

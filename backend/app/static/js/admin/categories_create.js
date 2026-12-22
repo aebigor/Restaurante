@@ -4,6 +4,7 @@ document.addEventListener("DOMContentLoaded",()=>{
 
     iniciarPreview();
     cargarEstaciones();
+    document.getElementById("name").addEventListener("input",syncCategoryStation);
 
     document
 
@@ -60,7 +61,7 @@ function actualizarPreview(){
 async function cargarEstaciones(){
     const r=await fetch("/api/stations/");
     const stations=await r.json();
-    document.getElementById("station").innerHTML='<option value="">Selecciona una estación</option>'+stations.filter(x=>x.active).map(x=>`<option value="${x.id}">${x.name}</option>`).join("");
+    document.getElementById("station").innerHTML='<option value="">Sin estación</option>'+stations.filter(x=>x.active).map(x=>`<option value="${x.id}">${x.name}</option>`).join("");
 }
 
 // ==========================================
@@ -94,7 +95,7 @@ async function guardarCategoria(e){
 
     };
 
-    if(!data.station_id){ alert("Selecciona una estación de cocina."); return; }
+    if(isDirectBeverageName(data.name))data.station_id=null;
 
     try{
 

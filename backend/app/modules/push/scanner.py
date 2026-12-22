@@ -7,6 +7,7 @@ from app.modules.push.model import PushSubscription
 from app.modules.waiter_calls.model import WaiterCall
 from app.modules.users.model import User
 from .service import send_push
+from app.modules.waiter.workflow import waiter_managed, preparation_minutes
 
 _last_new_scan = None
 _seen_waiter_calls = set()
@@ -30,15 +31,17 @@ def scan():
             subs=db.query(PushSubscription).filter(PushSubscription.station_id==q.station_id).all()
             item=db.query(OrderItem).filter(OrderItem.id==q.order_item_id).first()
             source=(item.dish or item.product) if item else None
+            if not item or waiter_managed(item): continue
             name=source.name if source else 'Nueva comanda'
             for sub in subs:
                 send_push(sub,{"title":"🔥 Nueva comanda","body":f"{name} · nueva preparación en tu estación","url":"/kitchen","tag":f"queue-{q.id}"})
 
         # Preparación atrasada -> una alerta por comanda.
-        overdue=db.query(KitchenQueue).filter(KitchenQueue.status=='PREPARING',KitchenQueue.started_at.isnot(None),KitchenQueue.overdue_notified_at.is_(None)).all()
+        overdue=db.query(KitchenQueue).filter(KitchenQueue.status.in_(['WAITING','PREPARING']),KitchenQueue.created_at.isnot(None),KitchenQueue.overdue_notified_at.is_(None)).all()
         for q in overdue:
-            item=db.query(OrderItem).filter(OrderItem.id==q.order_item_id).first(); source=(item.dish or item.product) if item else None; target=int(getattr(source,'preparation_time',0) or 0) if source else 0
-            started=q.started_at.replace(tzinfo=timezone.utc) if q.started_at.tzinfo is None else q.started_at
+            item=db.query(OrderItem).filter(OrderItem.id==q.order_item_id).first(); source=(item.dish or item.product) if item else None; target=preparation_minutes(item) if item else 0
+            if not item or waiter_managed(item): continue
+            started=q.created_at.replace(tzinfo=timezone.utc) if q.created_at.tzinfo is None else q.created_at
             if target<=0 or now < started+timedelta(minutes=target): continue
             subs=db.query(PushSubscription).filter(PushSubscription.station_id==q.station_id).all(); name=source.name if source else 'Comanda'
             for sub in subs:
